@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Derrota · rutas marítimas con coste esperado</title>
+<style>
+/* Colores por función. Las series usan una paleta categórica validada para daltonismo:
+   el color identifica siempre al corredor (o a la región en la línea temporal). */
+:root {
+  color-scheme: light;
+  --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666;
+  --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11, 11, 11, 0.10); --wash: rgba(11, 11, 11, 0.04);
+  --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600;
+  --s5: #ee7fac; --s6: #008a17; --s7: #6a4ce2; --s8: #ec4647;
+  --muted: #b0b0b0; --zone: #e24d8b;
+  --good: #0aac23; --warning: #fbb315; --serious: #f18a59; --critical: #dc3c3d;
+  --sea: #ffffff; --land: #ececec; --land-edge: #d2d2d2;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c;
+    --grid: #303030; --axis: #474747; --border: rgba(255, 255, 255, 0.10); --wash: rgba(255, 255, 255, 0.05);
+    --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05;
+    --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263;
+    --muted: #5c5c5c; --zone: #e24d8b;
+    --sea: #191919; --land: #2a2a2a; --land-edge: #3d3d3d;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--page); color: var(--ink);
+       font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+.wrap { max-width: 1280px; margin: 0 auto; padding: 20px 20px 48px; display: grid; gap: 16px; }
+header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 24px; }
+h1 { font-size: 24px; line-height: 1.2; margin: 0; font-weight: 650; }
+h1 small { font-size: 14px; font-weight: 400; color: var(--ink-2); margin-left: 10px; }
+h2 { font-size: 16px; margin: 0; font-weight: 650; }
+h3 { font-size: 13px; margin: 0; font-weight: 600; }
+h4 { font-size: 12.5px; margin: 0; font-weight: 600; color: var(--ink-2); }
+p { margin: 0; }
+a { color: inherit; }
+.meta, .sub, .note { color: var(--ink-2); font-size: 12.5px; }
+.sub { max-width: 90ch; }
+
+.filters { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: end; }
+.filters label { display: grid; gap: 3px; font-size: 12px; color: var(--ink-2); }
+select, button { font: inherit; color: var(--ink); }
+select { padding: 6px 8px; border: 1px solid var(--axis); border-radius: 6px; background: var(--surface); min-width: 150px; }
+.swap { height: 33px; width: 36px; border: 1px solid var(--axis); border-radius: 6px; background: var(--surface); cursor: pointer; }
+select:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px solid var(--s1); outline-offset: 2px; }
+
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 16px; display: grid; gap: 12px; min-width: 0; }
+.card > header { display: grid; gap: 2px; }
+.grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+@media (max-width: 900px) { .grid2 { grid-template-columns: minmax(0, 1fr); } }
+body.loading .card.pair { opacity: 0.55; }   /* al recargar se mantiene el último dibujo */
+
+.alts { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 10px; }
+.alt { text-align: left; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px;
+       cursor: pointer; display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; }
+.alt:hover { background: var(--wash); }
+.alt[aria-pressed="true"] { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+.alt .name { font-weight: 600; display: flex; align-items: center; gap: 8px; }
+.alt .total { font-weight: 600; font-size: 16px; text-align: right; }
+.alt .small { color: var(--ink-2); font-size: 12.5px; }
+.alt .right { text-align: right; }
+.key { display: inline-block; width: 18px; height: 0; border-top: 3px solid; border-radius: 2px; flex: none; }
+.box { display: inline-block; width: 10px; height: 10px; border-radius: 2px; flex: none; }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.pill { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; white-space: nowrap; }
+.pill i { font-style: normal; font-size: 11px; }
+
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px 20px; }
+.tile { display: grid; gap: 0; }
+.tile .label { color: var(--ink-2); font-size: 12px; }
+.tile .value { font-size: 22px; font-weight: 600; line-height: 1.25; }
+.tile .extra { color: var(--ink-2); font-size: 12px; }
+.alert { border-left: 3px solid var(--warning); background: var(--wash); padding: 8px 12px; border-radius: 0 6px 6px 0; font-size: 13px; }
+
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 12.5px; color: var(--ink-2); align-items: center; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.chart { position: relative; min-width: 0; }
+.chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+#map svg { border-radius: 6px; overflow: hidden; }
+svg text { font: 11.5px system-ui, -apple-system, "Segoe UI", sans-serif; fill: var(--ink-2); }
+svg .tick line, svg .gridline { stroke: var(--grid); stroke-width: 1; }
+svg .domain { display: none; }
+svg .baseline { stroke: var(--axis); stroke-width: 1; }
+svg .label { fill: var(--ink); }
+svg .halo { paint-order: stroke; stroke: var(--surface); stroke-width: 3.5px; stroke-linejoin: round; }
+svg .num { font-variant-numeric: tabular-nums; }
+.empty { color: var(--ink-2); font-size: 13px; padding: 8px 0; }
+
+table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+th, td { text-align: left; padding: 5px 10px 5px 0; border-bottom: 1px solid var(--grid); vertical-align: top; }
+th { color: var(--ink-2); font-weight: 500; white-space: nowrap; }
+td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.scroll { overflow-x: auto; }
+details > summary { cursor: pointer; color: var(--ink-2); font-size: 12.5px; width: fit-content; }
+details[open] > summary { margin-bottom: 8px; }
+code { font: 12px ui-monospace, Consolas, monospace; color: var(--ink-2); }
+
+.meters { display: grid; gap: 4px; }
+.meter { display: grid; grid-template-columns: minmax(120px, 190px) 1fr 44px; gap: 10px; align-items: center; width: 100%;
+         background: none; border: 0; padding: 5px 6px; border-radius: 6px; cursor: pointer; text-align: left; }
+.meter:hover { background: var(--wash); }
+.meter[aria-pressed="true"] { background: var(--wash); box-shadow: inset 0 0 0 1px var(--axis); }
+.meter .track { height: 8px; border-radius: 4px; background: color-mix(in srgb, var(--s1) 16%, var(--surface)); overflow: hidden; }
+.meter .fill { height: 100%; border-radius: 4px; background: var(--s1); }
+.meter .figure { text-align: right; font-variant-numeric: tabular-nums; }
+.news { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.news li { display: grid; gap: 1px; }
+.news .title { font-weight: 500; text-decoration: none; }
+.news .title:hover { text-decoration: underline; }
+.news .excerpt { font-size: 12.5px; border-left: 2px solid var(--axis); padding-left: 8px; margin-top: 3px; }
+.tag { display: inline-block; border: 1px solid var(--axis); border-radius: 4px; padding: 0 6px; font-size: 11.5px; color: var(--ink); margin-right: 6px; }
+
+#tip { position: fixed; z-index: 10; pointer-events: none; background: var(--surface); color: var(--ink); border: 1px solid var(--border);
+       box-shadow: 0 4px 16px rgba(0, 0, 0, 0.14); border-radius: 6px; padding: 8px 10px; font-size: 12.5px; max-width: 340px; }
+#tip .t { color: var(--ink-2); margin-bottom: 4px; }
+#tip .row { display: grid; grid-template-columns: 18px auto 1fr; gap: 8px; align-items: center; }
+#tip .row b { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#tip .row span:last-child { color: var(--ink-2); }
+#error { border-left: 3px solid var(--critical); background: var(--wash); padding: 8px 12px; border-radius: 0 6px 6px 0; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Derrota<small>rutas marítimas con coste esperado</small></h1>
+    <div class="meta" id="meta"></div>
+  </header>
+  <div id="error" hidden></div>
+  <p class="note">Copia estática de la demo: no hay servidor detrás. Las respuestas de la API están guardadas tal como las devolvió con los datos del 2 de diciembre de 2026. La versión completa, con la API, MongoDB y MinIO, se ejecuta en local.</p>
+
+  <div class="filters" id="pair-filters" role="group" aria-label="Travesía">
+    <label for="origin">Origen<select id="origin"></select></label>
+    <button class="swap" id="swap" title="Intercambiar origen y destino" aria-label="Intercambiar origen y destino">⇄</button>
+    <label for="dest">Destino<select id="dest"></select></label>
+    <label for="speed">Velocidad<select id="speed"></select></label>
+  </div>
+
+  <section data-view="resumen" class="card pair" aria-labelledby="h-summary">
+    <header>
+      <h2 id="h-summary">Comparativa de corredores</h2>
+      <p class="sub" id="summary-sub"></p>
+    </header>
+    <div class="alts" id="alts"></div>
+    <div id="alerts"></div>
+    <div class="tiles" id="tiles"></div>
+  </section>
+
+  <section data-view="v1" class="card pair" aria-labelledby="h-map">
+    <header>
+      <h2 id="h-map">V1 · Mapa de rutas y riesgo</h2>
+      <p class="sub">Rutas alternativas, zonas de riesgo de guerra de la circular JWC que cruzan e incidentes de los últimos 30 días a menos de 100 km.</p>
+    </header>
+    <div class="chart" id="map"></div>
+    <div class="legend" id="map-legend"></div>
+    <div class="grid2">
+      <div><h3 id="zones-title">Zonas que cruza la ruta</h3><div class="scroll" id="zones-table"></div></div>
+      <div><h3 id="incidents-title">Incidentes cerca de la ruta</h3><div class="scroll" id="incidents-table"></div></div>
+    </div>
+  </section>
+
+  <section data-view="v2" class="card pair" aria-labelledby="h-cost">
+    <header>
+      <h2 id="h-cost">V2 · Coste según velocidad</h2>
+      <p class="sub">Coste total esperado de 12 a 19 nudos en cada corredor, con el óptimo marcado, y desglose por partidas. Pulsa en la gráfica para fijar una velocidad.</p>
+    </header>
+    <div class="legend" id="cost-legend"></div>
+    <div class="grid2">
+      <div><h3>Coste total esperado (M$)</h3><div class="chart" id="curve"></div></div>
+      <div><h3 id="breakdown-title">Desglose por partidas (M$)</h3><div class="chart" id="breakdown"></div></div>
+    </div>
+    <details><summary>Ver los datos en una tabla</summary><div class="scroll" id="cost-table"></div></details>
+  </section>
+
+  <section data-view="v3" class="card pair" aria-labelledby="h-wave">
+    <header>
+      <h2 id="h-wave">V3 · Oleaje en la travesía</h2>
+      <p class="sub" id="wave-sub"></p>
+    </header>
+    <div class="legend" id="wave-legend"></div>
+    <div class="chart" id="wave"></div>
+    <details><summary>Ver los datos en una tabla</summary><div class="scroll" id="wave-table"></div></details>
+  </section>
+
+  <section data-view="v4" class="card" aria-labelledby="h-time">
+    <header>
+      <h2 id="h-time">V4 · Línea temporal de riesgo</h2>
+      <p class="sub">Incidentes por mes y región, precio del Brent y volumen y tono de las noticias de GDELT, en la misma escala de tiempo.</p>
+    </header>
+    <div class="filters" role="group" aria-label="Línea temporal">
+      <label for="t-months">Periodo<select id="t-months">
+        <option value="3">Últimos 3 meses</option><option value="6" selected>Últimos 6 meses</option>
+        <option value="12">Últimos 12 meses</option><option value="24">Últimos 24 meses</option></select></label>
+      <label for="t-region">Región<select id="t-region"><option value="">Todas</option></select></label>
+    </div>
+    <div class="legend" id="time-legend"></div>
+    <div class="chart" id="timeline"></div>
+    <details><summary>Ver los datos en una tabla</summary><div class="scroll" id="time-table"></div></details>
+  </section>
+
+  <section data-view="noticias" class="card" aria-labelledby="h-news">
+    <header>
+      <h2 id="h-news">Noticias e índice de riesgo por zona</h2>
+      <p class="sub">Noticias de GDELT de los últimos 7 días, clasificadas por tipo de evento. GDELT solo da el titular y el enlace: el texto de los artículos más recientes se descarga de la web de cada medio (scraping). El índice (de 0 a 1) combina la proporción de noticias de amenaza con el volumen frente a su media, y corrige la intensidad de incidentes de la zona.</p>
+    </header>
+    <div class="grid2">
+      <div><h3>Índice de riesgo por zona</h3><div class="meters" id="news-meters"></div></div>
+      <div style="display: grid; gap: 12px;">
+        <h3 id="news-title"></h3><div class="tiles" id="news-tiles"></div>
+        <h4>Noticias de amenaza</h4><ul class="news" id="news-list"></ul>
+        <div id="scraped-block" style="display: grid; gap: 8px;" hidden>
+          <h4 id="scraped-title"></h4>
+          <p class="note">Principio del texto extraído de la página de cada medio, tal como se descargó, sin resumir ni traducir.</p>
+          <ul class="news" id="scraped-list"></ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section data-view="fuentes" class="card" aria-labelledby="h-sources">
+    <header>
+      <h2 id="h-sources">Fuentes</h2>
+      <p class="sub">Última descarga de cada fuente en la zona bruta, con su huella SHA-256.</p>
+    </header>
+    <div class="scroll" id="sources"></div>
+  </section>
+</div>
+<div id="tip" hidden></div>
+<script src="static/vendor/d3.v7.min.js"></script>
+<script src="static/app.js"></script>
+</body>
+</html>
